@@ -184,6 +184,33 @@ details.adv .row{margin-top:8px}
 [hidden]{display:none!important}
 body{min-height:100vh}
 
+/* ── 첨부 파일: 작은 알약 모양 ── */
+.item{align-items:start}
+.ibody .files{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.ibody .file{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:0;border-radius:999px;padding:3px 12px 3px 4px;
+  background:color-mix(in srgb,var(--g,var(--accent-soft)) 35%,transparent);font-size:14px;color:var(--ink);box-shadow:none}
+.ibody .file:hover{background:color-mix(in srgb,var(--g,var(--accent-soft)) 60%,transparent);transform:none}
+.ibody .file .ic{width:auto;height:20px;min-width:20px;padding:0 7px;border-radius:999px;font-size:11px;background:var(--surface);color:#5a4350}
+.ibody .file .fn{max-width:220px}
+.ibody .file .fs{font-size:11px}
+/* ── 첨부 표시(클립) ── */
+.meta .clip{display:inline-flex;align-items:center;gap:3px;padding:1px 9px 1px 7px;border:0;border-radius:999px;background:var(--accent-soft);color:var(--ink);font-size:13px;font-family:var(--font-plain);line-height:1.6}
+.meta .clip:hover{transform:none;background:color-mix(in srgb,var(--accent) 25%,var(--accent-soft))}
+.meta .clip svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.flbox{display:flex;flex-direction:column;gap:12px;padding:20px}
+.flbox h3{margin:0;font-family:var(--font-display);font-weight:400;font-size:20px;word-break:keep-all}
+.fllist{display:flex;flex-direction:column;gap:8px}
+.fllist .file{width:100%;justify-content:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:8px 12px 8px 8px;background:var(--surface)}
+.fllist .file .fn{max-width:none;white-space:normal;word-break:break-all}
+/* ── 사용 용량 ── */
+.usage{background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;max-width:440px;width:100%;align-self:center}
+.ulabel{display:flex;justify-content:space-between;font-size:15px}
+.ulabel span:last-child{color:var(--muted)}
+.ubar{height:10px;border-radius:999px;background:var(--accent-soft);overflow:hidden}
+.ubar span{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#ff9ab5,#ffb48f);transition:width .4s}
+.ubar.warn span{background:linear-gradient(90deg,#ffb15c,#ff7a59)}
+.ubar.full span{background:var(--danger)}
+.usage .small{margin:0}
 /* ── 순서 바꾸기 ── */
 .handle{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px;color:var(--ink);background:var(--accent-soft);cursor:grab;touch-action:none}
 .handle svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -267,6 +294,11 @@ body{min-height:100vh}
 
   <main id="list"></main>
   <p class="note" id="status">불러오는 중…</p>
+  <div class="usage" id="usage" hidden>
+    <div class="ulabel"><span>저장 공간</span><span id="uText"></span></div>
+    <div class="ubar"><span id="uFill"></span></div>
+    <p class="small" id="uNote"></p>
+  </div>
   <div class="menu" id="footMenu" hidden>
     <button type="button" id="lockBtn">잠그기</button>
     <button type="button" id="pwBtn">비밀번호 바꾸기</button>
@@ -336,6 +368,14 @@ body{min-height:100vh}
     <p class="err" id="tErr"></p>
     <div class="formbtns"><button type="button" id="tCancel">취소</button><button type="submit" class="primary">바꾸기</button></div>
   </form>
+</dialog>
+
+<dialog id="filesDlg" aria-labelledby="flTitle">
+  <div class="flbox">
+    <h3 id="flTitle"></h3>
+    <div class="fllist" id="flList"></div>
+    <div class="formbtns"><button type="button" id="flClose">닫기</button></div>
+  </div>
 </dialog>
 
 <dialog id="viewer" aria-labelledby="vTitle">
@@ -446,7 +486,7 @@ async function mutate(fn,msg){
       const v=vaultFromMeta(meta);const p=await openVault(kek,v);
       p.items=fn(p.items||[]);
       const text=await sealVault(kek,salt,p);
-      try{await ghPut(VAULT,te.encode(text),meta.sha,msg);await useVault(p);render();return true;}
+      try{await ghPut(VAULT,te.encode(text),meta.sha,msg);await useVault(p);render();setTimeout(refreshUsage,1500);return true;}
       catch(e){if(e.status!==409&&e.status!==422)throw e;}
     }
     throw new Error("conflict");
@@ -456,7 +496,7 @@ async function mutate(fn,msg){
 /* ===== 화면 전환 ===== */
 function show(which){
   $("setup").hidden=which!=="setup";$("lock").hidden=which!=="lock";
-  const app=which==="app";$("controls").hidden=!app;$("menu").hidden=!app;$("footMenu").hidden=!app;
+  const app=which==="app";$("usage").hidden=true;if(app)setTimeout(refreshUsage,300);$("controls").hidden=!app;$("menu").hidden=!app;$("footMenu").hidden=!app;
   if(!app){$("list").textContent="";$("total").textContent="";}
 }
 async function boot(){
@@ -566,6 +606,7 @@ function fileChip(f,g){const b=el("button","file");b.type="button";b.style.setPr
   b.append(el("span","ic",fileLabel(f)));const tx=el("span");tx.append(el("span","fn",f.name||"파일"));tx.append(el("span","fs"," "+fsize(f.size)));
   b.append(tx);b.onclick=()=>openViewer(f);return b;}
 const ICON={
+  clip:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>',
   grip:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   copy:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>',
   trash:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>'};
@@ -586,9 +627,11 @@ function card(it){
   const meta=el("div","meta");
   if(gs.length>1)gs.forEach(g=>{const tg=el("span","gtag",g);tg.style.setProperty("--g",GCOL[g]);meta.append(tg);});
   if(it.kind)meta.append(el("span","chip",it.kind));if(unitOf(it))meta.append(el("span","",unitOf(it)));
+  if(fs.length){const c=el("button","clip");c.type="button";c.innerHTML=ICON.clip;c.append(el("span","",String(fs.length)));
+    c.setAttribute("aria-label",`첨부 파일 ${fs.length}개 보기`);c.title=`첨부 파일 ${fs.length}개`;
+    c.onclick=e=>{e.stopPropagation();openFiles(it);};meta.append(c);}
   if(meta.childNodes.length)body.append(meta);
   if(it.desc)body.append(el("p","desc",it.desc));
-  if(fs.length){const box=el("div","files");fs.forEach(f=>box.append(fileChip(f,gs[0])));body.append(box);}
   row.append(body);
   const acts=el("div","actions");
   if(reorder){const h=el("span","handle");h.innerHTML=ICON.grip;h.setAttribute("aria-label","끌어서 옮기기");h.title="끌어서 옮기기";acts.append(h);row.append(acts);return row;}
@@ -759,6 +802,34 @@ $("orderBtn").onclick=async()=>{
   finally{$("orderBtn").disabled=false;
     if(!reorder){$("orderBtn").textContent="순서 바꾸기";$("orderBtn").classList.remove("primary");$("addBtn").hidden=false;$("list").classList.remove("reordering");render();}}
 };
+
+/* ===== 사용 용량 (GitHub 저장소 크기, 기록 포함) ===== */
+const LIMIT_MB=1024;
+async function refreshUsage(){
+  if(!plain||!token)return;
+  try{
+    const r=await fetch(`${API}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`,{headers:ghHeaders(),cache:"no-store"});
+    if(!r.ok)return;const info=await r.json();
+    const mb=(info.size||0)/1024,pct=Math.min(100,mb/LIMIT_MB*100);
+    const files=items.reduce((s,i)=>s+filesOf(i).reduce((t,f)=>t+(f.size||0),0),0);
+    $("uText").textContent=`${mb<10?mb.toFixed(1):Math.round(mb)}MB / 1GB (${pct<1?pct.toFixed(1):Math.round(pct)}%)`;
+    $("uFill").style.width=Math.max(pct,1)+"%";
+    $("uFill").parentElement.className="ubar"+(pct>=90?" full":pct>=70?" warn":"");
+    $("uNote").textContent=(files?`지금 첨부된 파일은 ${fsize(files)}예요. `:"")+"지운 파일도 기록에 남아 포함돼요. GitHub 반영까지 몇 분 걸릴 수 있어요."
+      +(pct>=90?" 거의 찼어요. 큰 파일은 구글 드라이브 링크로 바꿔 주세요.":pct>=70?" 70%를 넘었어요. 큰 파일은 줄여 주세요.":"");
+    $("usage").hidden=false;
+  }catch(e){}
+}
+
+/* ===== 첨부 파일 목록 ===== */
+function openFiles(it){
+  const fs=filesOf(it);if(fs.length===1){openViewer(fs[0]);return;}
+  $("flTitle").textContent=`📎 ${it.title||"첨부 파일"}`;
+  const box=$("flList");box.textContent="";const g=gradesOf(it)[0];
+  fs.forEach(f=>{const b=fileChip(f,g);b.onclick=()=>{$("filesDlg").close();openViewer(f);};box.append(b);});
+  $("filesDlg").showModal();
+}
+$("flClose").onclick=()=>$("filesDlg").close();
 
 boot();
 </script>
