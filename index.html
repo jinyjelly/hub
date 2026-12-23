@@ -65,7 +65,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 .controls{display:flex;flex-direction:column;gap:10px;position:sticky;top:0;z-index:3;padding:10px 0;
   background:linear-gradient(var(--bg) 70%,transparent)}
-.tabs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px;justify-content:safe center}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;padding:2px 2px 4px;justify-content:center}
+.tabsmore{align-self:center;border:0;background:transparent;color:var(--muted);font-size:14px;padding:0 10px;display:inline-flex;align-items:center;gap:4px}
+.tabsmore:hover{color:var(--ink);transform:none}
+.tabsmore svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.tabsmore.open svg{transform:rotate(180deg)}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:none;padding:6px 15px;font-family:var(--font-display);font-size:17px}
 .tab[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 4px 12px rgba(255,140,170,.35)}
@@ -202,6 +206,8 @@ body{min-height:100vh}
 .fllist{display:flex;flex-direction:column;gap:8px}
 .fllist .file{width:100%;justify-content:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:8px 12px 8px 8px;background:var(--surface)}
 .fllist .file .fn{max-width:none;white-space:normal;word-break:break-all}
+.tab.empty-tab{opacity:.6}
+.tab.empty-tab[aria-pressed="true"]{opacity:1}
 /* ── 분류 관리 ── */
 .catlist{display:flex;flex-direction:column;gap:6px}
 .catrow{display:grid;grid-template-columns:30px minmax(0,1fr) 32px 32px 32px;gap:5px;align-items:center}
@@ -300,6 +306,7 @@ body{min-height:100vh}
 
   <div class="controls" id="controls" hidden>
     <div class="tabs" id="tabs" role="toolbar" aria-label="학년 선택"></div>
+    <button type="button" class="tabsmore" id="tabsMore" hidden aria-expanded="false"><span id="tabsMoreText"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="units" id="units" role="toolbar" aria-label="단원 선택"></div>
     <input class="search" id="q" type="search" placeholder="제목, 단원, 메모, 파일 이름으로 찾기" aria-label="자료 검색">
   </div>
@@ -627,14 +634,28 @@ $("tokForm").onsubmit=async e=>{
 };
 
 /* ===== 목록 ===== */
+/* 분류 탭: 첫 줄만 보이고, 넘치면 화살표로 접었다 펴기 */
+let tabsOpen=false;
+function fitTabs(){
+  const tabs=$("tabs"),btn=$("tabsMore");tabs.style.maxHeight="none";
+  const kids=[...tabs.children];if(!kids.length){btn.hidden=true;return;}
+  const top0=kids[0].offsetTop,hidden=kids.filter(k=>k.offsetTop>top0+4);
+  if(!hidden.length){btn.hidden=true;return;}
+  btn.hidden=false;btn.classList.toggle("open",tabsOpen);btn.setAttribute("aria-expanded",String(tabsOpen));
+  $("tabsMoreText").textContent=tabsOpen?"접기":`분류 ${hidden.length}개 더 보기`;
+  if(!tabsOpen)tabs.style.maxHeight=(kids[0].offsetHeight+6)+"px";
+}
+$("tabsMore").onclick=()=>{tabsOpen=!tabsOpen;fitTabs();};
+window.addEventListener("resize",()=>{if(plain)fitTabs();});
 function renderTabs(){
   const tabs=$("tabs");tabs.textContent="";
   const counts={};items.forEach(i=>gradesOf(i).forEach(g=>counts[g]=(counts[g]||0)+1));
   ["전체",...GRADES].forEach(g=>{
-    const n=g==="전체"?items.length:(counts[g]||0);if(g!=="전체"&&!n&&grade!==g)return;
+    const n=g==="전체"?items.length:(counts[g]||0);
     const b=el("button","tab",g);b.type="button";b.setAttribute("aria-pressed",String(g===grade));
-    b.append(el("span","n",String(n)));b.onclick=()=>{grade=g;unit="";render();};tabs.append(b);
+    if(g!=="전체"&&!n)b.classList.add("empty-tab");b.append(el("span","n",String(n)));b.onclick=()=>{grade=g;unit="";render();};tabs.append(b);
   });
+  requestAnimationFrame(fitTabs);
   const ub=$("units");ub.textContent="";if(grade==="전체")return;
   const us=[...new Set(items.filter(i=>gradesOf(i).includes(grade)).map(unitOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ko"));
   if(!us.length)return;
@@ -689,7 +710,10 @@ function render(){
     (!q||[i.title,i.unit,i.desc,i.kind,i.url,...filesOf(i).map(f=>f.name)].join(" ").toLowerCase().includes(q)));
   if(!items.length){const e=el("div","empty");e.append(el("div","big","📚"));e.append(el("b","","아직 자료가 없어요"));
     const b=el("button","primary","첫 자료 추가하기");b.type="button";b.onclick=()=>openForm();e.append(b);list.append(e);return;}
-  if(!shown.length){list.append(el("div","empty","찾는 자료가 없어요. 다른 검색어나 학년을 골라 보세요."));return;}
+  if(!shown.length){
+    if(grade!=="전체"&&!q&&!items.some(i=>gradesOf(i).includes(grade))){const e=el("div","empty");e.append(el("b","",`'${grade}'에는 아직 자료가 없어요`));
+      const b=el("button","primary","+ 여기에 자료 추가");b.type="button";b.onclick=()=>openForm();e.append(b);list.append(e);return;}
+    list.append(el("div","empty","찾는 자료가 없어요. 다른 검색어나 학년을 골라 보세요."));return;}
   if(grade==="전체"){GRADES.forEach(g=>{const rows=shown.filter(i=>gradesOf(i)[0]===g);if(rows.length)list.append(section(g,rows,GCOL[g]));});}
   else{const groups=new Map();shown.forEach(i=>{const u=unitOf(i)||"단원 없음";if(!groups.has(u))groups.set(u,[]);groups.get(u).push(i);});
     [...groups.keys()].sort((a,b)=>a==="단원 없음"?1:b==="단원 없음"?-1:a.localeCompare(b,"ko")).forEach(u=>list.append(section(u,groups.get(u),GCOL[grade])));}
