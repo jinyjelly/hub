@@ -5,14 +5,6 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>수학 수업 자료실</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="favicon.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#ffb4c6">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="수학자료실">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 @font-face{font-family:"KyoboHand";src:url("kyobohand.woff") format("woff");font-weight:normal;font-style:normal;font-display:swap}
 /* 레이아웃: 파스텔 그라데이션 배경 + 몽글한 블롭, 학년별 색이 다른 둥근 카드 */
@@ -210,6 +202,18 @@ body{min-height:100vh}
 .fllist{display:flex;flex-direction:column;gap:8px}
 .fllist .file{width:100%;justify-content:flex-start;border:1.5px solid var(--line);border-radius:14px;padding:8px 12px 8px 8px;background:var(--surface)}
 .fllist .file .fn{max-width:none;white-space:normal;word-break:break-all}
+/* ── 분류 관리 ── */
+.catlist{display:flex;flex-direction:column;gap:6px}
+.catrow{display:grid;grid-template-columns:30px minmax(0,1fr) 32px 32px 32px;gap:5px;align-items:center}
+.catrow input{padding:7px 10px;font-size:16px;width:100%;min-width:0;box-sizing:border-box}
+.catrow>div{min-width:0}
+#catDlg{width:min(94vw,460px)}
+.catrow .dot{width:30px;height:30px;border-radius:50%;padding:0;border:2px solid var(--surface);box-shadow:0 0 0 1.5px var(--line)}
+.catrow .mini{width:32px;height:32px;padding:0;border-radius:10px;font-size:15px;display:inline-flex;align-items:center;justify-content:center}
+.catrow .mini:disabled{opacity:.3}
+.catrow .mini.del{color:var(--danger)}
+.catrow .cnt{font-size:12px;color:var(--muted);font-family:var(--font-plain)}
+.catadd{display:flex;gap:8px}.catadd input{flex:1;min-width:0}
 /* ── 사용 용량 ── */
 .usage{background:var(--surface);border:1.5px solid var(--line);border-radius:18px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;max-width:440px;width:100%;align-self:center}
 .ulabel{display:flex;justify-content:space-between;font-size:15px}
@@ -308,6 +312,7 @@ body{min-height:100vh}
     <p class="small" id="uNote"></p>
   </div>
   <div class="menu" id="footMenu" hidden>
+    <button type="button" id="catBtn">분류 관리</button>
     <button type="button" id="lockBtn">잠그기</button>
     <button type="button" id="pwBtn">비밀번호 바꾸기</button>
     <button type="button" id="tokBtn">토큰 바꾸기</button>
@@ -378,6 +383,17 @@ body{min-height:100vh}
   </form>
 </dialog>
 
+<dialog id="catDlg" aria-labelledby="catTitle">
+  <form id="catForm" novalidate>
+    <h3 id="catTitle">분류 관리</h3>
+    <p class="hint">이름을 고치면 그 분류의 자료도 함께 바뀌어요. 색 동그라미를 누르면 색이 바뀌어요.</p>
+    <div class="catlist" id="catList"></div>
+    <div class="catadd"><input id="catNew" maxlength="10" placeholder="새 분류 이름 (예: 방과후)" aria-label="새 분류 이름"><button type="button" id="catAddBtn">추가</button></div>
+    <p class="err" id="catErr"></p>
+    <div class="formbtns"><button type="button" id="catCancel">취소</button><button type="submit" class="primary" id="catSave">저장</button></div>
+  </form>
+</dialog>
+
 <dialog id="filesDlg" aria-labelledby="flTitle">
   <div class="flbox">
     <h3 id="flTitle"></h3>
@@ -399,9 +415,21 @@ body{min-height:100vh}
 
 <script>
 /* ===== 설정 ===== */
-const GRADES=["중1","중2","중3","공통","학급운영","학교업무"];
-const GCOL={"중1":"#ffc2d4","중2":"#c9dcff","중3":"#cdeccf","공통":"#f0e1d8","학급운영":"#ffe08a","학교업무":"#e2d4ff"};
-const BADGE={"학급운영":"학급","학교업무":"업무"};
+/* 분류: 자료실 안에 저장되고 '분류 관리'에서 바꿀 수 있어요 */
+const PALETTE=["#ffc2d4","#c9dcff","#cdeccf","#f0e1d8","#ffe08a","#e2d4ff","#ffd3b5","#bfeaf0","#f6c6ea","#d7e8b0"];
+const DEFAULT_CATS=[{name:"중1",color:"#ffc2d4"},{name:"중2",color:"#c9dcff"},{name:"중3",color:"#cdeccf"},{name:"공통",color:"#f0e1d8"},
+  {name:"학급운영",color:"#ffe08a",short:"학급"},{name:"학교업무",color:"#e2d4ff",short:"업무"}];
+let GRADES=[],GCOL={},BADGE={};
+function badgeOf(g){return BADGE[g]||(g.length>3?g.slice(0,2):g);}
+function applyCats(cats){
+  const list=(Array.isArray(cats)&&cats.length?cats:DEFAULT_CATS).filter(c=>c&&c.name);
+  GRADES=list.map(c=>c.name);GCOL={};BADGE={};
+  list.forEach((c,i)=>{GCOL[c.name]=c.color||PALETTE[i%PALETTE.length];if(c.short)BADGE[c.name]=c.short;});
+  const box=document.getElementById("fGrades");if(box){box.textContent="";
+    GRADES.forEach(g=>{const l=document.createElement("label");const i=document.createElement("input");i.type="checkbox";i.value=g;i.id="fg-"+g;
+      l.style.setProperty("--g",GCOL[g]);l.append(i,el("span","",g));box.append(l);});}
+  if(grade!=="전체"&&!GRADES.includes(grade)){grade="전체";unit="";}
+}
 const KINDS=["웹앱","수업자료","활동지","문제지","시험","게임","모둠·뽑기","업무 도구","도구","기타"];
 const VAULT="data/vault.json",BRANCH="main",ITER=600000,MAXFILE=20*1024*1024;
 const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
@@ -435,7 +463,7 @@ function fileLabel(f){const e=ext(f.name);
   if(e==="hwp"||e==="hwpx")return"한글";if(e==="pdf")return"PDF";if(["ppt","pptx"].includes(e))return"PPT";
   if(["doc","docx"].includes(e))return"워드";if(["xls","xlsx"].includes(e))return"엑셀";
   const k=kindOf(f);if(k==="image")return"사진";if(k==="video")return"영상";return(e||"파일").toUpperCase().slice(0,4);}
-function gradesOf(it){let a=Array.isArray(it.grades)?it.grades.filter(g=>GRADES.includes(g)):[];if(!a.length)a=["공통"];return GRADES.filter(g=>a.includes(g));}
+function gradesOf(it){let a=Array.isArray(it.grades)?it.grades.filter(g=>GRADES.includes(g)):[];if(!a.length)a=[GRADES.includes("공통")?"공통":GRADES[0]];return GRADES.filter(g=>a.includes(g));}
 function filesOf(it){return Array.isArray(it.files)?it.files.filter(f=>f&&typeof f.id==="string"):[];}
 function unitOf(it){return(it.unit||"").trim();}
 function busy(on){$("saving").hidden=!on;}
@@ -483,16 +511,18 @@ function byOrder(a,b){const x=typeof a.order==="number",y=typeof b.order==="numb
 async function useVault(p){
   plain=p;token=p.token;if(p.owner&&p.repo)repo={owner:p.owner,repo:p.repo};
   dataKey=await crypto.subtle.importKey("raw",unb64(p.dataKey),{name:"AES-GCM"},false,["encrypt","decrypt"]);
+  applyCats(p.categories);
   items=(p.items||[]).slice().sort(byOrder);
 }
 /* 항상 최신본을 받아서 바꾼 뒤 저장 (다른 기기에서 바꾼 것과 겹치지 않게) */
-async function mutate(fn,msg){
+async function mutate(fn,msg){return mutateVault(p=>{p.items=fn(p.items||[]);},msg);}
+async function mutateVault(fn,msg){
   busy(true);
   try{
     for(let attempt=0;attempt<2;attempt++){
       const meta=await ghGet(VAULT);if(!meta)throw new Error("no vault");
       const v=vaultFromMeta(meta);const p=await openVault(kek,v);
-      p.items=fn(p.items||[]);
+      fn(p);
       const text=await sealVault(kek,salt,p);
       try{await ghPut(VAULT,te.encode(text),meta.sha,msg);await useVault(p);render();setTimeout(refreshUsage,1500);return true;}
       catch(e){if(e.status!==409&&e.status!==422)throw e;}
@@ -627,7 +657,7 @@ function card(it){
   row.dataset.id=it.id;
   row.onclick=e=>{if(reorder||e.target.closest("a,button"))return;openForm(it);};
   row.onkeydown=e=>{if((e.key==="Enter"||e.key===" ")&&e.target===row){e.preventDefault();openForm(it);}};
-  const bd=el("div","badge",BADGE[gs[0]]||gs[0]);if(gs.length>1)bd.append(el("small","",`+${gs.length-1}`));row.append(bd);
+  const bd=el("div","badge",badgeOf(gs[0]));if(gs.length>1)bd.append(el("small","",`+${gs.length-1}`));row.append(bd);
   const body=el("div","ibody");
   const href=it.url?safeUrl(it.url):null;
   const t=href?el("a","title",it.title||"(제목 없음)"):el("span","title",it.title||"(제목 없음)");
@@ -698,15 +728,14 @@ const drop=$("drop");
 drop.addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files)addFiles([...e.dataTransfer.files]);});
 
 /* ===== 자료 추가·수정·삭제 ===== */
-GRADES.forEach(g=>{const l=document.createElement("label");const i=document.createElement("input");i.type="checkbox";i.value=g;i.id="fg-"+g;
-  l.style.setProperty("--g",GCOL[g]);l.append(i,el("span","",g));$("fGrades").append(l);});
+applyCats(DEFAULT_CATS);
 KINDS.forEach(k=>$("fKind").add(new Option(k,k)));
 function openForm(it){
   editingId=it?it.id:null;removedIds=[];sessionUploads=[];
   formFiles=it?filesOf(it).map(f=>({...f,status:"done"})):[];
   $("formTitle").textContent=it?"자료 수정":"자료 추가";
   $("fTitle").value=it?.title||"";$("fUrl").value=it?.url||"";
-  const sel=it?gradesOf(it):[GRADES.includes(grade)?grade:"중1"];GRADES.forEach(g=>$("fg-"+g).checked=sel.includes(g));
+  const sel=it?gradesOf(it):[GRADES.includes(grade)?grade:GRADES[0]];GRADES.forEach(g=>$("fg-"+g).checked=sel.includes(g));
   $("fKind").value=it?.kind||"웹앱";$("fUnit").value=it?it.unit||"":unit;$("fDesc").value=it?.desc||"";
   const dl=$("unitList");dl.textContent="";[...new Set(items.map(unitOf).filter(Boolean))].forEach(u=>dl.append(new Option(u)));
   $("fErr").textContent="";renderUploads();$("dlg").showModal();
@@ -839,28 +868,62 @@ function openFiles(it){
 }
 $("flClose").onclick=()=>$("filesDlg").close();
 
+/* ===== 분류 관리 ===== */
+let catDraft=[];
+function renderCats(){
+  const box=$("catList");box.textContent="";
+  const counts={};items.forEach(i=>gradesOf(i).forEach(g=>counts[g]=(counts[g]||0)+1));
+  catDraft.forEach((c,idx)=>{
+    const row=el("div","catrow");
+    const dot=el("button","dot");dot.type="button";dot.style.background=c.color;dot.title="색 바꾸기";dot.setAttribute("aria-label",c.name+" 색 바꾸기");
+    dot.onclick=()=>{const k=PALETTE.indexOf(c.color);c.color=PALETTE[(k+1)%PALETTE.length];dot.style.background=c.color;};
+    const inp=el("input");inp.value=c.name;inp.maxLength=10;inp.setAttribute("aria-label","분류 이름");inp.oninput=()=>{c.name=inp.value;};
+    const n=c.from?counts[c.from]||0:0;
+    const nameWrap=el("div");nameWrap.style.display="flex";nameWrap.style.flexDirection="column";nameWrap.append(inp,el("span","cnt",`자료 ${n}개`));
+    const up=el("button","mini","↑");up.type="button";up.disabled=idx===0;up.setAttribute("aria-label","위로");up.onclick=()=>{[catDraft[idx-1],catDraft[idx]]=[catDraft[idx],catDraft[idx-1]];renderCats();};
+    const dn=el("button","mini","↓");dn.type="button";dn.disabled=idx===catDraft.length-1;dn.setAttribute("aria-label","아래로");dn.onclick=()=>{[catDraft[idx+1],catDraft[idx]]=[catDraft[idx],catDraft[idx+1]];renderCats();};
+    const del=el("button","mini del","✕");del.type="button";del.setAttribute("aria-label",c.name+" 지우기");del.title="지우기";
+    del.onclick=()=>{if(catDraft.length<=1){$("catErr").textContent="분류는 하나 이상 있어야 해요.";return;}
+      catDraft.splice(idx,1);renderCats();if(n)$("catErr").textContent=`'${c.from}' 자료 ${n}개는 다른 분류로 옮겨져요(다른 분류가 없으면 '${catDraft[0].name}').`;};
+    row.append(dot,nameWrap,up,dn,del);box.append(row);
+  });
+}
+$("catBtn").onclick=()=>{
+  catDraft=GRADES.map(g=>({name:g,from:g,color:GCOL[g],short:BADGE[g]}));
+  $("catErr").textContent="";$("catNew").value="";renderCats();$("catDlg").showModal();
+};
+$("catCancel").onclick=()=>$("catDlg").close();
+$("catAddBtn").onclick=()=>{
+  const v=$("catNew").value.trim();if(!v){$("catErr").textContent="새 분류 이름을 적어 주세요.";return;}
+  if(catDraft.some(c=>c.name.trim()===v)){$("catErr").textContent="같은 이름의 분류가 이미 있어요.";return;}
+  const used=new Set(catDraft.map(c=>c.color));const color=PALETTE.find(x=>!used.has(x))||PALETTE[catDraft.length%PALETTE.length];
+  catDraft.push({name:v,color});$("catNew").value="";$("catErr").textContent="";renderCats();
+};
+$("catNew").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("catAddBtn").click();}});
+$("catForm").onsubmit=async e=>{
+  e.preventDefault();const err=$("catErr");
+  const names=catDraft.map(c=>c.name.trim());
+  if(names.some(n=>!n)){err.textContent="이름이 빈 분류가 있어요.";return;}
+  if(new Set(names).size!==names.length){err.textContent="같은 이름의 분류가 있어요.";return;}
+  const cats=catDraft.map(c=>{const o={name:c.name.trim(),color:c.color};if(c.short&&c.from===c.name.trim())o.short=c.short;return o;});
+  const rename=new Map(catDraft.filter(c=>c.from).map(c=>[c.from,c.name.trim()]));
+  const keep=new Set(cats.map(c=>c.name));const fallback=keep.has("공통")?"공통":cats[0].name;
+  $("catSave").disabled=true;
+  try{
+    await mutateVault(p=>{
+      const oldCats=(p.categories&&p.categories.length?p.categories:DEFAULT_CATS).map(c=>c.name);
+      p.categories=cats;
+      p.items=(p.items||[]).map(it=>{
+        let gs=(Array.isArray(it.grades)?it.grades:[]).filter(g=>oldCats.includes(g)).map(g=>rename.has(g)?rename.get(g):null).filter(g=>g&&keep.has(g));
+        if(!gs.length)gs=[fallback];gs=[...new Set(gs)];return{...it,grades:gs,grade:gs[0]};
+      });
+    },"분류 바꾸기");
+    $("catDlg").close();toast("분류를 저장했어요");
+  }catch(x){err.textContent="저장하지 못했어요. 잠시 후 다시 해 주세요.";}
+  finally{$("catSave").disabled=false;}
+};
+
 boot();
-</script>
-<!-- 앱 정보: 이 앱 주소 보기 -->
-<div id="appInfo" style="position:relative;z-index:1;text-align:center;padding:10px 12px 28px;font-size:13px">
-  <button type="button" id="appInfoBtn" style="border:1px solid rgba(150,130,170,.35);background:transparent;color:inherit;opacity:.7;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer">ⓘ 앱 정보</button>
-  <div id="appInfoBox" hidden style="margin:10px auto 0;max-width:360px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.85);border:1px solid rgba(150,130,170,.3);text-align:left;color:#4a3b45">
-    <div style="font-size:12px;opacity:.75;margin-bottom:4px">이 앱 주소</div>
-    <div id="appInfoUrl" style="font-family:-apple-system,'Apple SD Gothic Neo',sans-serif;font-size:13px;word-break:break-all;user-select:all"></div>
-    <button type="button" id="appInfoCopy" style="margin-top:8px;border:0;border-radius:999px;padding:5px 14px;background:#e9e2f7;color:#4a3b45;font-size:13px;cursor:pointer">주소 복사</button>
-    <span id="appInfoMsg" style="margin-left:8px;font-size:12px;opacity:.75"></span>
-  </div>
-</div>
-<script>
-(function(){
-  var url=location.origin+location.pathname.replace(/index\.html$/,"");
-  document.getElementById("appInfoUrl").textContent=url;
-  document.getElementById("appInfoBtn").onclick=function(){var b=document.getElementById("appInfoBox");b.hidden=!b.hidden;};
-  document.getElementById("appInfoCopy").onclick=function(){
-    var m=document.getElementById("appInfoMsg");
-    (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(function(){m.textContent="복사했어요";},function(){m.textContent="주소를 길게 눌러 복사해 주세요";});
-  };
-})();
 </script>
 </body>
 </html>
